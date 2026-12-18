@@ -43,6 +43,7 @@ Cobertura alta **não** prova ausência de defeitos: com 99% ainda há 17 defeit
 2. **Premissas não confirmadas:** os testes seguem 18 interpretações da especificação (por exemplo, fuso de Recife como UTC-3 fixo). Se o negócio decidir diferente, alguns testes precisam mudar.
 3. **Correções mexem em código financeiro:** o cálculo de frete e pedágio usa ponto flutuante (origem do DEF-04). Ao corrigir DEF-02, 03 e 05, convém migrar o cálculo para `Decimal` e re-testar todos os valores.
 4. **Concorrência não testada:** o repositório em memória com bloqueio apenas na escrita nunca foi exercitado com requisições simultâneas.
+5. **Distância absurdamente grande causa erro 500:** uma cotação com `distancia_km` enorme (por exemplo, `1e30`) devolve 500 em vez de 422 (RN05 e Seção 5 da especificação). A causa provável é a verificação de casas decimais em `app/regras.py`, que falha com números muito grandes.
 
 ## Recomendação sobre a liberação
 **Não liberar a v1.3 no estado atual (NO-GO). Liberar após a correção e o re-teste dos 5 defeitos de severidade alta.**
