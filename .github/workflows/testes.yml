@@ -1,0 +1,103 @@
+name: Testes
+
+# Executa a suíte a cada push (em qualquer branch), em pull requests e sob demanda.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash   # bash com pipefail: a falha do pytest não é escondida pelo tee
+
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Configurar o Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar as dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Executar a suíte com cobertura do pacote app
+        # xfail = defeito conhecido (ver entrega/04_defeitos.md): não derruba o job.
+        # Qualquer falha, erro ou XPASS inesperado (xfail_strict) derruba o job.
+        # A cobertura mínima de 90% protege contra a queda silenciosa de cobertura.
+        run: |
+          pytest \
+            --cov=app \
+            --cov-report=term-missing \
+            --cov-report=xml \
+            --cov-report=html \
+            --cov-fail-under=90 \
+            --junitxml=resultados/junit.xml \
+            2>&1 | tee resultados-pytest.log
+
+      - name: Publicar o resumo no job
+        if: always()
+        run: |
+          mkdir -p resultados
+          {
+            echo "## Resultado dos testes — Python ${{ matrix.python-version }}"
+            echo
+            if [ -f resultados/junit.xml ]; then
+              python - <<'PY'
+          import xml.etree.ElementTree as ET
+          raiz = ET.parse("resultados/junit.xml").getroot()
+          s = raiz if raiz.tag == "testsuite" else raiz[0]
+          total = int(s.get("tests")); falhas = int(s.get("failures")); erros = int(s.get("errors"))
+          xfail = int(s.get("skipped"))  # o JUnit registra xfail como "skipped"
+          print("| Total | Passaram | Falharam | Erros | xfailed (defeitos conhecidos) |")
+          print("|---:|---:|---:|---:|---:|")
+          print(f"| {total} | {total - falhas - erros - xfail} | {falhas} | {erros} | {xfail} |")
+          PY
+            else
+              echo "_O pytest não gerou o relatório JUnit._"
+            fi
+            echo
+            echo "### Cobertura do pacote \`app\`"
+            echo
+            if [ -f .coverage ]; then
+              coverage report --format=markdown --include="app/*"
+            else
+              echo "_Sem dados de cobertura._"
+            fi
+            echo
+            echo "<details><summary>Defeitos conhecidos (xfail)</summary>"
+            echo
+            echo '```'
+            grep -E "^XFAIL" resultados-pytest.log || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar log, JUnit e relatórios de cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-python-${{ matrix.python-version }}
+          path: |
+            resultados-pytest.log
+            resultados/junit.xml
+            coverage.xml
+            htmlcov/
+          if-no-files-found: warn
+          retention-days: 30
